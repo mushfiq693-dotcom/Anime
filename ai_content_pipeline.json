@@ -1,0 +1,541 @@
+{
+  "name": "AI Content Pipeline – Story · Image · Voice · Upload",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-trigger",
+      "name": "📅 Daily Trigger (8am)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [180, 300],
+      "notes": "Runs every day at 8am. Change the cron expression to suit your schedule."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "topic-field",
+              "name": "topic",
+              "value": "a mysterious lighthouse keeper who discovers a portal to another dimension",
+              "type": "string"
+            },
+            {
+              "id": "genre-field",
+              "name": "genre",
+              "value": "mystery / sci-fi",
+              "type": "string"
+            },
+            {
+              "id": "wordcount-field",
+              "name": "wordCount",
+              "value": "400",
+              "type": "string"
+            },
+            {
+              "id": "voice-field",
+              "name": "voiceName",
+              "value": "en-US-JennyNeural",
+              "type": "string"
+            },
+            {
+              "id": "imagewidth-field",
+              "name": "imageWidth",
+              "value": "1024",
+              "type": "string"
+            },
+            {
+              "id": "imageheight-field",
+              "name": "imageHeight",
+              "value": "576",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-config",
+      "name": "⚙️ Config (edit me!)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [400, 300],
+      "notes": "Change topic, genre, word count, Azure voice name, and image dimensions here. You only need to edit this node to customise each run."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $credentials.googleGeminiApi.key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"parts\": [\n        {\n          \"text\": \"Write a compelling short story of approximately {{ $json.wordCount }} words in the {{ $json.genre }} genre about the following topic: {{ $json.topic }}. \\n\\nAfter the story, on a NEW LINE, write exactly: IMAGE_PROMPT: followed by a single vivid, cinematic image prompt (max 30 words) that captures the key scene of the story. The image prompt should be descriptive and suitable for AI image generation.\\n\\nFormat your response as:\\n[STORY TEXT HERE]\\n\\nIMAGE_PROMPT: [your image prompt here]\"\n        }\n      ]\n    }\n  ],\n  \"generationConfig\": {\n    \"temperature\": 0.85,\n    \"maxOutputTokens\": 1500\n  }\n}",
+        "options": {}
+      },
+      "id": "node-gemini-story",
+      "name": "🤖 Generate Story (Gemini Flash)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 300],
+      "notes": "Uses Google Gemini 1.5 Flash – free tier is ~1 million tokens/day. Add your Gemini API key in n8n Credentials as an HTTP Query Auth credential named 'googleGeminiApi'. Get a free key at aistudio.google.com"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fulltext-field",
+              "name": "fullText",
+              "value": "={{ $json.candidates[0].content.parts[0].text }}",
+              "type": "string"
+            },
+            {
+              "id": "story-field",
+              "name": "storyText",
+              "value": "={{ $json.candidates[0].content.parts[0].text.split('IMAGE_PROMPT:')[0].trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "imageprompt-field",
+              "name": "imagePrompt",
+              "value": "={{ $json.candidates[0].content.parts[0].text.split('IMAGE_PROMPT:')[1]?.trim() ?? 'cinematic fantasy landscape, dramatic lighting, 4k' }}",
+              "type": "string"
+            },
+            {
+              "id": "title-field",
+              "name": "storyTitle",
+              "value": "=Story – {{ $now.format('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "timestamp-field",
+              "name": "timestamp",
+              "value": "={{ $now.format('yyyy-MM-dd_HH-mm') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-parse-story",
+      "name": "✂️ Parse Story + Image Prompt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [880, 300],
+      "notes": "Splits the Gemini response into the story text and the image prompt using the IMAGE_PROMPT: delimiter."
+    },
+    {
+      "parameters": {
+        "url": "=https://image.pollinations.ai/prompt/{{ encodeURIComponent($json.imagePrompt) }}?width={{ $('⚙️ Config (edit me!)').item.json.imageWidth }}&height={{ $('⚙️ Config (edit me!)').item.json.imageHeight }}&nologo=true&enhance=true",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "node-pollinations-image",
+      "name": "🎨 Generate Image (Pollinations.ai)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 180],
+      "notes": "Pollinations.ai is 100% free with no API key needed. Simply encodes the image prompt into a URL and downloads the resulting PNG. Timeout set to 60s as image generation can take time."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $credentials.azureTtsApi.region }}.tts.speech.microsoft.com/cognitiveservices/v1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Ocp-Apim-Subscription-Key",
+              "value": "={{ $credentials.azureTtsApi.key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/ssml+xml"
+            },
+            {
+              "name": "X-Microsoft-OutputFormat",
+              "value": "audio-48khz-192kbitrate-mono-mp3"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "=<speak version='1.0' xml:lang='en-US'>\n  <voice xml:lang='en-US' xml:gender='Female' name='{{ $('⚙️ Config (edit me!)').item.json.voiceName }}'>\n    {{ $('✂️ Parse Story + Image Prompt').item.json.storyText }}\n  </voice>\n</speak>",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "node-azure-tts",
+      "name": "🎙️ Generate Voice (Azure TTS)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 420],
+      "notes": "Uses Microsoft Azure Neural TTS – 5 million characters/month free. Create a free Azure account, create a Speech resource, and add the key + region in n8n Credentials as an HTTP Header Auth credential named 'azureTtsApi' with fields: key and region (e.g. eastus). Voice options: en-US-JennyNeural, en-US-GuyNeural, en-GB-SoniaNeural, etc."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "imagebinary-field",
+              "name": "imageBinary",
+              "value": "={{ $('🎨 Generate Image (Pollinations.ai)').item.binary.data }}",
+              "type": "object"
+            },
+            {
+              "id": "audiobinary-field",
+              "name": "audioBinary",
+              "value": "={{ $('🎙️ Generate Voice (Azure TTS)').item.binary.data }}",
+              "type": "object"
+            },
+            {
+              "id": "mergestory-field",
+              "name": "storyText",
+              "value": "={{ $('✂️ Parse Story + Image Prompt').item.json.storyText }}",
+              "type": "string"
+            },
+            {
+              "id": "mergetitle-field",
+              "name": "storyTitle",
+              "value": "={{ $('✂️ Parse Story + Image Prompt').item.json.storyTitle }}",
+              "type": "string"
+            },
+            {
+              "id": "mergets-field",
+              "name": "timestamp",
+              "value": "={{ $('✂️ Parse Story + Image Prompt').item.json.timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-merge",
+      "name": "🔀 Merge Outputs",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [1360, 300],
+      "notes": "Collects the story text, image binary, and audio binary into a single item so they can all be uploaded together."
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{ $json.storyTitle + '.txt' }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root"
+        },
+        "inputDataFieldName": "storyText",
+        "options": {
+          "convertToGoogleDocument": false
+        }
+      },
+      "id": "node-drive-story",
+      "name": "📄 Upload Story Text → Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1600, 160],
+      "notes": "Uploads the story as a .txt file to Google Drive root. Change folderId to upload to a specific folder. Connect your Google account via OAuth2 in n8n Credentials."
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{ $('🔀 Merge Outputs').item.json.storyTitle + '.mp3' }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root"
+        },
+        "inputDataFieldName": "audioBinary",
+        "options": {}
+      },
+      "id": "node-drive-audio",
+      "name": "🔊 Upload Audio MP3 → Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1600, 300],
+      "notes": "Uploads the TTS-generated MP3 to Google Drive. Uses the binary data from the Azure TTS node."
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{ $('🔀 Merge Outputs').item.json.storyTitle + '.png' }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root"
+        },
+        "inputDataFieldName": "imageBinary",
+        "options": {}
+      },
+      "id": "node-drive-image",
+      "name": "🖼️ Upload Image PNG → Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1600, 440],
+      "notes": "Uploads the AI-generated PNG to Google Drive."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "success-check",
+              "leftValue": "={{ $json.storyText.length }}",
+              "rightValue": 50,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-success-check",
+      "name": "✅ Success check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1840, 300],
+      "notes": "Simple guard: only continues if the story has at least 50 characters. Add error handling (e.g. send a Telegram/email alert on the false branch)."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "summary-field",
+              "name": "pipelineSummary",
+              "value": "=✅ Pipeline complete!\n\nTitle: {{ $('🔀 Merge Outputs').item.json.storyTitle }}\nRan at: {{ $now.toISO() }}\nStory length: {{ $('✂️ Parse Story + Image Prompt').item.json.storyText.length }} characters\nFiles uploaded to Google Drive: story.txt, audio.mp3, image.png",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-done",
+      "name": "🎉 Done – log summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [2080, 260],
+      "notes": "Final node. Replace this with a Telegram, Discord, Email, or Slack node to get a notification when the pipeline finishes. The pipelineSummary field contains a ready-made message."
+    }
+  ],
+  "connections": {
+    "📅 Daily Trigger (8am)": {
+      "main": [
+        [
+          {
+            "node": "⚙️ Config (edit me!)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚙️ Config (edit me!)": {
+      "main": [
+        [
+          {
+            "node": "🤖 Generate Story (Gemini Flash)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Generate Story (Gemini Flash)": {
+      "main": [
+        [
+          {
+            "node": "✂️ Parse Story + Image Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✂️ Parse Story + Image Prompt": {
+      "main": [
+        [
+          {
+            "node": "🎨 Generate Image (Pollinations.ai)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🎙️ Generate Voice (Azure TTS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎨 Generate Image (Pollinations.ai)": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎙️ Generate Voice (Azure TTS)": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔀 Merge Outputs": {
+      "main": [
+        [
+          {
+            "node": "📄 Upload Story Text → Drive",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🔊 Upload Audio MP3 → Drive",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🖼️ Upload Image PNG → Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📄 Upload Story Text → Drive": {
+      "main": [
+        [
+          {
+            "node": "✅ Success check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔊 Upload Audio MP3 → Drive": {
+      "main": [
+        [
+          {
+            "node": "✅ Success check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🖼️ Upload Image PNG → Drive": {
+      "main": [
+        [
+          {
+            "node": "✅ Success check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ Success check": {
+      "main": [
+        [
+          {
+            "node": "🎉 Done – log summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "meta": {
+    "templateId": "ai-story-image-voice-pipeline",
+    "instanceId": "ai-content-pipeline-v1"
+  },
+  "tags": ["ai", "automation", "story", "image", "tts", "free-tier"],
+  "_readme": {
+    "title": "AI Content Pipeline – Setup Guide",
+    "steps": [
+      "1. IMPORT: In n8n, go to Workflows → Import from File and select this JSON.",
+      "2. GEMINI API KEY: Go to aistudio.google.com → Get API key (free). In n8n, add a credential of type 'HTTP Query Auth' named 'googleGeminiApi' with the field name 'key' and your API key as value.",
+      "3. AZURE TTS KEY: Create a free Azure account at azure.microsoft.com, create a 'Speech' resource in the free tier (F0), copy the Key and Region. In n8n, add a credential of type 'HTTP Header Auth' named 'azureTtsApi' with header name 'Ocp-Apim-Subscription-Key' and your key as value. Also set the region in the node URL.",
+      "4. GOOGLE DRIVE: In n8n, add a Google OAuth2 credential and connect it to all three Google Drive nodes.",
+      "5. CONFIGURE: Edit the '⚙️ Config' node to set your topic, genre, word count, voice name, and image size.",
+      "6. TEST: Click 'Test workflow' to run it manually once and check all outputs in Google Drive.",
+      "7. ACTIVATE: Toggle the workflow ON to let the daily trigger run it automatically.",
+      "FREE TIER LIMITS: Gemini Flash ~1M tokens/day | Pollinations.ai unlimited | Azure TTS 5M chars/month | Google Drive 15GB"
+    ]
+  }
+}
